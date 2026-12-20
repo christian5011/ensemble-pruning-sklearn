@@ -218,7 +218,7 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
 
         self.estimators_ = list(self.base_ensemble.estimators_)
         self.n_estimators_ = len(self.estimators_)
-        self.classes_ = self.base_ensemble.classes_
+        self.classes_ = np.asarray(self.base_ensemble.classes_)
         self.n_classes_ = len(self.classes_)
         self.n_features_in_ = X.shape[1]
 
@@ -320,6 +320,16 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         """
         return self.predict_proba_n_estims(X)
 
+    def _check_n_features(self, X):
+        """Validate that X has the same number of features seen during fit."""
+        if self.n_features_in_ != X.shape[1]:
+            raise ValueError(
+                "Number of features of the model must "
+                "match the input. Model n_features_in_ is {0} and "
+                "input n_features is {1}."
+                "".format(self.n_features_in_, X.shape[1])
+            )
+
     def predict_proba_n_estims(self, X, n_estims=None):
         """Predict class probabilities for X, with the indicated number of estimators.
 
@@ -346,11 +356,7 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
 
         # Check data
         X = check_array(X, accept_sparse=['csr', 'csc'])
-        if self.n_features_in_ != X.shape[1]:
-            raise ValueError("Number of features of the model must "
-                             "match the input. Model n_features_in_ is {0} and "
-                             "input n_features is {1}."
-                             "".format(self.n_features_in_, X.shape[1]))
+        self._check_n_features(X)
 
         if n_estims is None:  # If n_estims not passed use the internal selected value
             n_estims = self.use_n_estimators_
@@ -382,6 +388,7 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         check_is_fitted(self, "use_n_estimators_")
 
         X, y = check_X_y(X, y, accept_sparse=['csr', 'csc'])
+        self._check_n_features(X)
 
         errors = []
         prob_matrix = self.build_prob_matrix(X)

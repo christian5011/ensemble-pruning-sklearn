@@ -10,6 +10,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.utils.validation import check_is_fitted
 
 from ensemble_pruning import EnsemblePruningClassifier
+from ensemble_pruning.pruning_state import PruningStateMaxProba
 
 
 @pytest.fixture(scope="module")
@@ -164,6 +165,29 @@ def test_feature_count_mismatch_raises_value_error(iris_data, fitted_base_ensemb
 
     with pytest.raises(ValueError, match="n_features_in_"):
         pruner.predict_proba(X[:, :2])
+
+    with pytest.raises(ValueError, match="n_features_in_"):
+        pruner.check_error_performance(X[:, :2], y)
+
+
+def test_fit_does_not_mutate_custom_criteria_instance(iris_data, fitted_base_ensemble):
+    X, y = iris_data
+    custom_criteria = PruningStateMaxProba()
+    pruner = EnsemblePruningClassifier(
+        base_ensemble=fitted_base_ensemble,
+        criteria=custom_criteria,
+    )
+
+    pruner.fit(X, y)
+
+    assert pruner.criteria is custom_criteria
+    assert custom_criteria.scores_ is None
+    assert custom_criteria.state_ is None
+    assert custom_criteria.n_samples_ is None
+
+    # Refitting with the same pruner continues to work cleanly.
+    pruner.fit(X, y)
+    assert custom_criteria.scores_ is None
 
 
 def test_pipeline_integration(iris_data, fitted_base_ensemble):

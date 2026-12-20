@@ -5,6 +5,7 @@
 
 from __future__ import division
 
+import copy
 import numpy as np
 from abc import ABC, abstractmethod
 
@@ -65,8 +66,8 @@ class PruningState(ABC):
             The PruningState object.
         """
 
-        if issubclass(type(criteria), PruningState):
-            state = criteria
+        if isinstance(criteria, PruningState):
+            state = copy.deepcopy(criteria)
         elif criteria == "max_voted":
             state = PruningStateMaxVoted()
         elif criteria == "max_proba":

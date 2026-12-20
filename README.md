@@ -238,7 +238,8 @@ python examples/ensemble_pruning_demo.py
 
 ## Limitations
 
-- The base ensemble must already be fitted before you construct `EnsemblePruningClassifier`.
+- The base ensemble must already be fitted before calling `fit` (it does not need to be fitted at construction time).
+- Because `EnsemblePruningClassifier` is a prefit-only meta-estimator, scikit-learn tools that clone and refit estimators from scratch (such as `GridSearchCV`, `cross_val_score`, and `check_estimator`) are not directly supported.
 - The current implementation is for classification workflows.
 - Probability-based criteria require base estimators that implement `predict_proba`.
 - Automatic pruning chooses the best prefix on the data passed to `fit`, so a separate validation split is still the safer option for model selection.
