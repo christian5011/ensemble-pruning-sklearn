@@ -223,7 +223,13 @@ Build a source distribution and wheel with:
 python setup.py sdist bdist_wheel
 ```
 
-There is not yet a dedicated `tests/` directory in this repository. For now, a reasonable smoke-check is:
+Run the automated test suite with:
+
+```bash
+pytest
+```
+
+For a quick smoke check you can also run:
 
 ```bash
 python -c "from ensemble_pruning import EnsemblePruningClassifier"

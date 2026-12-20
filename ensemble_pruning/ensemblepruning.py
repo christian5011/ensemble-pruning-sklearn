@@ -8,6 +8,7 @@ from __future__ import division
 import numpy as np
 
 from sklearn.base import ClassifierMixin, BaseEstimator
+from sklearn.exceptions import NotFittedError
 from sklearn.utils import check_X_y
 from sklearn.utils.validation import check_is_fitted, check_array
 from sklearn.metrics import accuracy_score
@@ -55,7 +56,7 @@ def _pred_max_proba(proba_matrix, classes, idx_estimators=None):
     return y_pred
 
 
-class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
+class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
     """An Ensemble Pruning classifier.
 
     An Ensemble Pruning classifier is an ensemble meta-estimator that
@@ -69,7 +70,8 @@ class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
     Parameters
     ----------
     base_ensemble : object
-       The base ensemble estimator to fit on random subsets of the dataset.
+       An already-fitted base ensemble estimator exposing ``estimators_``
+       and ``classes_``.
 
     criteria : string or object, optional (default="max_proba")
        The selected criteria to use when ``fit`` is performed.
@@ -98,11 +100,8 @@ class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
     n_classes_ : int
        The number of classes.
 
-    criteria_ : string or object
-       The name of the selected fit criteria, or the PruningState object.
-
-    pruning_rate_ : float
-       The pruning rate from the total n_estimators.
+    n_features_in_ : int
+       The number of features seen during ``fit``.
 
     use_n_estimators_ : int
        The number of estimators used to predict.
@@ -116,16 +115,9 @@ class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
                  criteria="max_proba",
                  pruning_rate=None):
 
-        self.estimators_ = base_ensemble.estimators_
-        self.n_estimators_ = len(self.estimators_)
-
-        self.classes_ = base_ensemble.classes_
-        self.n_classes_ = len(self.classes_)
-
-        self.criteria_ = criteria
-        self.pruning_rate_ = pruning_rate
-        self.ordered_idx_ = list(range(self.n_estimators_))
-        # self.use_n_estimators_ = None  # Commented for fit check
+        self.base_ensemble = base_ensemble
+        self.criteria = criteria
+        self.pruning_rate = pruning_rate
 
     def _swap_index(self, i, j):
         """Swap two indexes from the ordered_idx_ attribute."""
@@ -212,16 +204,32 @@ class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
         # Convert data
         X, y = check_X_y(X, y, accept_sparse=['csr', 'csc'])
 
-        self.n_features_ = X.shape[1]
+        try:
+            check_is_fitted(
+                self.base_ensemble,
+                attributes=["estimators_", "classes_"],
+            )
+        except (NotFittedError, TypeError) as exc:
+            raise NotFittedError(
+                "base_ensemble must be a fitted classifier ensemble exposing "
+                "'estimators_' and 'classes_'. Fit base_ensemble before "
+                "fitting EnsemblePruningClassifier."
+            ) from exc
+
+        self.estimators_ = list(self.base_ensemble.estimators_)
+        self.n_estimators_ = len(self.estimators_)
+        self.classes_ = self.base_ensemble.classes_
+        self.n_classes_ = len(self.classes_)
+        self.n_features_in_ = X.shape[1]
 
         self.ordered_idx_ = list(range(self.n_estimators_))  # Init ordered idx list
 
-        state = PruningState.build(self.criteria_)  # Init state
+        state = PruningState.build(self.criteria)  # Init state
         state.start(self, X, y)  # Start state
 
         pruning_n_estimators = self.n_estimators_
-        if self.pruning_rate_ is not None:
-            pruning_n_estimators = int(self.n_estimators_ * self.pruning_rate_)
+        if self.pruning_rate is not None:
+            pruning_n_estimators = int(self.n_estimators_ * self.pruning_rate)
 
         for i in range(self.n_estimators_):  # Iterate
 
@@ -242,7 +250,7 @@ class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
             state.update(self.ordered_idx_[i], best_score)  # Update state
 
         # Set the use n estimators for prediction
-        if self.pruning_rate_ is None:
+        if self.pruning_rate is None:
             # Set the use n estimators based on accuracy
             self.use_n_estimators_ = state.get_best_n_estimators()
         else:
@@ -338,11 +346,11 @@ class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
 
         # Check data
         X = check_array(X, accept_sparse=['csr', 'csc'])
-        if self.n_features_ != X.shape[1]:
+        if self.n_features_in_ != X.shape[1]:
             raise ValueError("Number of features of the model must "
-                             "match the input. Model n_features is {0} and "
+                             "match the input. Model n_features_in_ is {0} and "
                              "input n_features is {1}."
-                             "".format(self.n_features_, X.shape[1]))
+                             "".format(self.n_features_in_, X.shape[1]))
 
         if n_estims is None:  # If n_estims not passed use the internal selected value
             n_estims = self.use_n_estimators_
@@ -371,6 +379,8 @@ class EnsemblePruningClassifier(BaseEstimator, ClassifierMixin):
         errors : array of shape = [n_estimators]
             The prediction error for each number of used estimators.
         """
+        check_is_fitted(self, "use_n_estimators_")
+
         X, y = check_X_y(X, y, accept_sparse=['csr', 'csc'])
 
         errors = []
