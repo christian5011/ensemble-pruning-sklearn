@@ -406,7 +406,7 @@ class PruningStateUWA(PruningStateComplementary):
        The fractions of classifiers in the current sub-ensemble that classify an instance incorrectly.
     """
     def __init__(self):
-        super(PruningStateProba, self).__init__()
+        super().__init__()
 
         self.idx_ensemble_ = None
         self.NT_ = None
