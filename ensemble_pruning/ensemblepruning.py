@@ -1,9 +1,7 @@
 """Ensemble pruning meta-estimator."""
 
 # Author: Christian Messina <18116826+christian5011@users.noreply.github.com>
-# License:
-
-from __future__ import division
+# License: BSD-3-Clause
 
 import numbers
 
@@ -20,31 +18,10 @@ from ensemble_pruning.pruning_state import PruningState
 
 __all__ = ["EnsemblePruningClassifier"]
 
-MAX_INT = np.iinfo(np.int32).max
-
-
-def _pred_max_voted(pred_matrix, idx_estimators=None):
-    """Predict the max voted class"""
-    if idx_estimators:  # If idx passed take the selected ones
-        y_pred_aux = np.take(pred_matrix, idx_estimators, axis=0)  # (n_estimators, n_samples)
-    else:  # Else take all the estimator predictions
-        y_pred_aux = pred_matrix
-
-    n_samples = pred_matrix.shape[1]
-
-    y_pred = np.empty(n_samples)  # (n_samples)
-
-    # Take the max voted per sample
-    for i in range(n_samples):
-        frecuency = y_pred_aux[:, i].astype(int)
-        y_pred[i] = np.bincount(frecuency).argmax()
-
-    return y_pred
-
 
 def _pred_max_proba(proba_matrix, classes, idx_estimators=None):
     """Predict the class with max probability."""
-    if idx_estimators:  # If idx passed take the selected ones
+    if idx_estimators is not None:  # If idx passed take the selected ones
         y_proba = np.take(proba_matrix, idx_estimators, axis=0)  # (n_estimators, n_samples, n_classes)
     else:  # Else take all the probas
         y_proba = proba_matrix

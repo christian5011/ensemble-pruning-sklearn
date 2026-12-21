@@ -1,9 +1,7 @@
 """Pruning state implementations"""
 
 # Author: Christian Messina <18116826+christian5011@users.noreply.github.com>
-# License:
-
-from __future__ import division
+# License: BSD-3-Clause
 
 import copy
 import numpy as np
@@ -39,7 +37,7 @@ class PruningState(ABC):
        The score values after each update call.
     """
     def __init__(self):
-        super(PruningState, self).__init__()
+        super().__init__()
 
         self.n_samples_ = None
         self.classes_ = None
@@ -239,19 +237,19 @@ class PruningStateMaxVoted(PruningState):
        The prediction matrix for the input samples.
     """
     def __init__(self):
-        super(PruningStateMaxVoted, self).__init__()
+        super().__init__()
 
         self.pred_matrix_ = None
 
     def start(self, ensemble_pruning, X, y):
-        super(PruningStateMaxVoted, self).start(ensemble_pruning, X, y)
+        super().start(ensemble_pruning, X, y)
         self.state_ = np.zeros((self.n_samples_, self.n_classes_), dtype=int)
 
         self.pred_matrix_ = ensemble_pruning.build_pred_matrix(X)
         return
 
     def update(self, idx, score):
-        super(PruningStateMaxVoted, self).update(idx, score)
+        super().update(idx, score)
 
         y_aux = self.pred_matrix_[idx]  # (n_samples)
         self.state_[np.arange(self.n_samples_), y_aux] += 1  # add a vote for the selected class
@@ -276,13 +274,13 @@ class PruningStateProba(PruningState):
        The probability matrix for the input samples.
     """
     def __init__(self):
-        super(PruningStateProba, self).__init__()
+        super().__init__()
 
         self.prob_matrix_ = None
 
     @abstractmethod
     def start(self, ensemble_pruning, X, y):
-        super(PruningStateProba, self).start(ensemble_pruning, X, y)
+        super().start(ensemble_pruning, X, y)
         self.state_ = np.zeros((self.n_samples_, self.n_classes_))
 
         self.prob_matrix_ = ensemble_pruning.build_prob_matrix(X)
@@ -290,7 +288,7 @@ class PruningStateProba(PruningState):
 
     @abstractmethod
     def update(self, idx, score):
-        super(PruningStateProba, self).update(idx, score)
+        super().update(idx, score)
         y_aux = self.prob_matrix_[idx]  # (n_samples, n_classes)
         self.state_ += y_aux  # Update the probability
         return
@@ -299,14 +297,14 @@ class PruningStateProba(PruningState):
 class PruningStateMaxProba(PruningStateProba):
     """A PruningState based on max probability criteria."""
     def __init__(self):
-        super(PruningStateMaxProba, self).__init__()
+        super().__init__()
 
     def start(self, ensemble_pruning, X, y):
-        super(PruningStateMaxProba, self).start(ensemble_pruning, X, y)
+        super().start(ensemble_pruning, X, y)
         return
 
     def update(self, idx, score):
-        super(PruningStateMaxProba, self).update(idx, score)
+        super().update(idx, score)
         return
 
     def partial_score(self, idx):
@@ -328,13 +326,13 @@ class PruningStateComplementary(PruningStateProba):
        The matrix to store the hit or miss predictions for all the estimators.
     """
     def __init__(self):
-        super(PruningStateComplementary, self).__init__()
+        super().__init__()
 
         self.hits_ = None
         self.hit_matrix_ = None
 
     def start(self, ensemble_pruning, X, y):
-        super(PruningStateComplementary, self).start(ensemble_pruning, X, y)
+        super().start(ensemble_pruning, X, y)
 
         self.hits_ = np.zeros(self.n_samples_)  # Hits per sample
         self.hit_matrix_ = self._build_hit_matrix()  # Hit Matrix (n_estimators, n_samples)
@@ -342,7 +340,7 @@ class PruningStateComplementary(PruningStateProba):
         return
 
     def update(self, idx, score):
-        super(PruningStateComplementary, self).update(idx, score)
+        super().update(idx, score)
 
         y_pred = self.pred_max_proba_state()
         self.scores_[-1] = accuracy_score(self.y_, y_pred)  # Update with actual score
@@ -413,7 +411,7 @@ class PruningStateUWA(PruningStateComplementary):
         self.NF_ = None
 
     def start(self, ensemble_pruning, X, y):
-        super(PruningStateUWA, self).start(ensemble_pruning, X, y)
+        super().start(ensemble_pruning, X, y)
 
         self.idx_ensemble_ = []
 
@@ -423,7 +421,7 @@ class PruningStateUWA(PruningStateComplementary):
         return
 
     def update(self, idx, score):
-        super(PruningStateUWA, self).update(idx, score)
+        super().update(idx, score)
         self.idx_ensemble_.append(idx)  # add the new idx to the sub-ensemble
 
         for i in range(self.n_samples_):
