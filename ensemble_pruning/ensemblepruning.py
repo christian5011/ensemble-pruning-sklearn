@@ -126,7 +126,8 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
        The selected criteria to use when ``fit`` is performed.
 
        - If "max_proba", then use the maximum probability criteria.
-       - If "max_voted", then use the maximum voted criteria.
+       - If "max_voted", then use the maximum voted criteria (ranks by majority
+         vote; prediction still averages probabilities).
        - If "complement", then use the complementary criteria.
        - If "uwa", then use the Uncertainty Weighted Accuracy (UWA) metric.
        - If object, then check the if the object is a subclass of PruningState object, and use it.
@@ -227,6 +228,8 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         """
         if n_estims is None:  # If not passed, predict for all estimators
             n_estims = self.n_estimators_
+        else:
+            n_estims = self._validate_n_estims(n_estims)
 
         n_samples = X.shape[0]
         pred_matrix = np.empty((n_estims, n_samples), dtype=int)
@@ -255,6 +258,8 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         """
         if n_estims is None:  # If not passed, predict for all estimators
             n_estims = self.n_estimators_
+        else:
+            n_estims = self._validate_n_estims(n_estims)
 
         n_samples = X.shape[0]
 
@@ -390,9 +395,10 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         X : array-like, shape = [n_samples, n_features]
             The input samples.
 
-        n_estims : int, optional (default=None)
+        n_estims : int or None, optional (default=None)
             The number of estimators used to predict.
-            If None, then it predicts with all the estimators.
+            If None, then it predicts with ``use_n_estimators_`` (the subset
+            selected during ``fit``).
 
         Returns
         -------
@@ -432,6 +438,23 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
                 "".format(self.n_features_in_, X.shape[1])
             )
 
+    def _validate_n_estims(self, n_estims):
+        """Validate that n_estims is an integer in [1, n_estimators_]."""
+        if isinstance(n_estims, (bool, np.bool_)) or not isinstance(
+            n_estims, numbers.Integral
+        ):
+            raise ValueError(
+                "n_estims must be an integer in [1, {}], got {!r}."
+                .format(self.n_estimators_, n_estims)
+            )
+        n_estims = int(n_estims)
+        if n_estims < 1 or n_estims > self.n_estimators_:
+            raise ValueError(
+                "n_estims must be an integer in [1, {}], got {!r}."
+                .format(self.n_estimators_, n_estims)
+            )
+        return n_estims
+
     def predict_proba_n_estims(self, X, n_estims=None):
         """Predict class probabilities for X, with the indicated number of estimators.
 
@@ -444,9 +467,10 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         X : array-like, shape = [n_samples, n_features]
             The input samples.
 
-        n_estims : int, optional (default=None)
+        n_estims : int or None, optional (default=None)
             The number of estimators used to predict.
-            If None, then it predicts with all the estimators.
+            If None, then it predicts with ``use_n_estimators_`` (the subset
+            selected during ``fit``).
 
         Returns
         -------
@@ -462,8 +486,8 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
 
         if n_estims is None:  # If n_estims not passed use the internal selected value
             n_estims = self.use_n_estimators_
-        elif n_estims < 1 or n_estims > self.n_estimators_:
-            raise ValueError("n_estims wrong value, use [1, {}]".format(self.n_estimators_))
+        else:
+            n_estims = self._validate_n_estims(n_estims)
 
         prob_matrix = self.build_prob_matrix(X, n_estims=n_estims)  # (n_estims, n_samples, n_classes)
         # Reduce
@@ -484,8 +508,14 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
 
         Returns
         -------
-        errors : array of shape = [n_estimators]
+        errors : list of float, length = n_estimators_
             The prediction error for each number of used estimators.
+
+        Notes
+        -----
+        When ``pruning_rate`` was set during ``fit``, greedy ranking stopped
+        after ``use_n_estimators_`` estimators, so positions beyond
+        ``use_n_estimators_`` in ``ordered_idx_`` are not ranked.
         """
         check_is_fitted(self, "use_n_estimators_")
 
