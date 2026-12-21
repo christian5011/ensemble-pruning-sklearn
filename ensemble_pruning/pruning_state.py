@@ -173,10 +173,9 @@ class PruningState(ABC):
         y_pred_aux = pred_matrix[idx]  # (n_samples)
 
         state_copy = self.state_.copy()  # (n_samples, n_classes)
-        for i, pred in enumerate(y_pred_aux):
-            state_copy[i, pred] += 1  # Add the vote of the new idx
+        state_copy[np.arange(self.n_samples_), y_pred_aux] += 1  # Add the vote of the new idx
 
-        y_pred = np.argmax(state_copy, axis=1)  # Take the max voted class
+        y_pred = self.classes_.take(np.argmax(state_copy, axis=1), axis=0)  # Take the max voted class
 
         return y_pred
 
@@ -214,9 +213,7 @@ class PruningState(ABC):
         y_pred : array of shape = [n_samples]
             The predicted classes.
         """
-        y_pred = np.empty(self.n_samples_)  # (n_samples)
-        for i in range(self.n_samples_):
-            y_pred[i] = self.state_[i].argmax()  # Take the max voted class
+        y_pred = self.classes_.take(np.argmax(self.state_, axis=1), axis=0)  # Take the max voted class
 
         return y_pred
 
@@ -257,8 +254,7 @@ class PruningStateMaxVoted(PruningState):
         super(PruningStateMaxVoted, self).update(idx, score)
 
         y_aux = self.pred_matrix_[idx]  # (n_samples)
-        for i, pred in enumerate(y_aux):
-            self.state_[i, pred] += 1  # add a vote for the selected class
+        self.state_[np.arange(self.n_samples_), y_aux] += 1  # add a vote for the selected class
 
         return
 

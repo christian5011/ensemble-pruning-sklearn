@@ -56,6 +56,56 @@ def _pred_max_proba(proba_matrix, classes, idx_estimators=None):
     return y_pred
 
 
+def _is_integer_code_array(values, n_classes):
+    """Return True if values are integer class indices in [0, n_classes)."""
+    values = np.asarray(values)
+    if values.size == 0:
+        return True
+    if not np.issubdtype(values.dtype, np.number):
+        return False
+    int_values = values.astype(int)
+    return bool(
+        np.all(values == int_values)
+        and np.all((int_values >= 0) & (int_values < n_classes))
+    )
+
+
+def _detect_prediction_encoding(estimators, label_to_index):
+    """Detect whether base estimators output original labels or class indices.
+
+    Some scikit-learn ensembles (e.g., RandomForestClassifier, BaggingClassifier,
+    VotingClassifier) fit base estimators on integer-encoded targets ``0..C-1``,
+    while others (e.g., AdaBoostClassifier) fit them on original labels.
+    Inspecting the union of ``classes_`` across all base estimators avoids
+    ambiguity when a single bootstrap estimator only sees a subset of classes.
+
+    Returns
+    -------
+    mode : {"labels", "indices", "auto"}
+        - ``"labels"``: base estimators predict original labels from ``classes_``.
+        - ``"indices"``: base estimators predict integer indices in ``[0, C)``.
+        - ``"auto"``: no base estimator exposes ``classes_``; infer per call.
+    """
+    all_base_classes = []
+    for estimator in estimators:
+        est_classes = getattr(estimator, "classes_", None)
+        if est_classes is not None:
+            all_base_classes.extend(np.asarray(est_classes).tolist())
+
+    if not all_base_classes:
+        return "auto"
+
+    if all(label in label_to_index for label in all_base_classes):
+        return "labels"
+
+    if _is_integer_code_array(all_base_classes, len(label_to_index)):
+        return "indices"
+
+    raise ValueError(
+        "Base estimator classes_ could not be mapped to base_ensemble.classes_."
+    )
+
+
 class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
     """An Ensemble Pruning classifier.
 
@@ -125,6 +175,38 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         self.ordered_idx_[i] = self.ordered_idx_[j]
         self.ordered_idx_[j] = aux
 
+    def _encode_predictions(self, preds):
+        """Convert a base estimator's predictions into integer class indices."""
+        preds = np.asarray(preds)
+        mode = self._pred_encoding_
+
+        if mode == "auto":
+            mode = (
+                "labels"
+                if all(p in self._label_to_index_ for p in preds)
+                else "indices"
+            )
+
+        if mode == "labels":
+            try:
+                return np.fromiter(
+                    (self._label_to_index_[p] for p in preds),
+                    dtype=int,
+                    count=preds.shape[0],
+                )
+            except KeyError as exc:
+                raise ValueError(
+                    "Base estimator predicted unknown class {!r} not in "
+                    "classes_.".format(exc.args[0])
+                ) from exc
+
+        if not _is_integer_code_array(preds, self.n_classes_):
+            raise ValueError(
+                "Base estimator produced class indices outside [0, {})."
+                .format(self.n_classes_)
+            )
+        return preds.astype(int)
+
     def build_pred_matrix(self, X, n_estims=None):
         """Build a prediction matrix.
 
@@ -140,20 +222,18 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         Returns
         -------
         pred_matrix : array of shape = [n_estimators, n_samples]
-            The predicted classes for each estimator.
+            The predicted class indices (0 to n_classes_ - 1) for each estimator.
         """
         if n_estims is None:  # If not passed, predict for all estimators
             n_estims = self.n_estimators_
 
         n_samples = X.shape[0]
-
-        pred_matrix = np.empty((n_estims, n_samples))
-
-        estimators_list = self.estimators_  # Get all estimators
+        pred_matrix = np.empty((n_estims, n_samples), dtype=int)
         for i in range(n_estims):
-            pred_matrix[i] = estimators_list[self.ordered_idx_[i]].predict(X)  # Array (n_samples)
+            preds = self.estimators_[self.ordered_idx_[i]].predict(X)
+            pred_matrix[i] = self._encode_predictions(preds)
 
-        return pred_matrix.astype(int)
+        return pred_matrix
 
     def build_prob_matrix(self, X, n_estims=None):
         """Build a probability matrix.
@@ -221,6 +301,21 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         self.classes_ = np.asarray(self.base_ensemble.classes_)
         self.n_classes_ = len(self.classes_)
         self.n_features_in_ = X.shape[1]
+
+        known_classes = set(self.classes_.tolist())
+        unknown_labels = [label for label in np.unique(y).tolist() if label not in known_classes]
+        if unknown_labels:
+            raise ValueError(
+                "y contains labels {!r} that are not present in "
+                "base_ensemble.classes_.".format(unknown_labels)
+            )
+
+        self._label_to_index_ = {
+            label: idx for idx, label in enumerate(self.classes_)
+        }
+        self._pred_encoding_ = _detect_prediction_encoding(
+            self.estimators_, self._label_to_index_
+        )
 
         self.ordered_idx_ = list(range(self.n_estimators_))  # Init ordered idx list
 
