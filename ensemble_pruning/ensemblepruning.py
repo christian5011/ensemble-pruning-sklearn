@@ -5,6 +5,8 @@
 
 from __future__ import division
 
+import numbers
+
 import numpy as np
 
 from sklearn.base import ClassifierMixin, BaseEstimator
@@ -54,6 +56,26 @@ def _pred_max_proba(proba_matrix, classes, idx_estimators=None):
     y_pred = classes.take((np.argmax(y_proba_avg, axis=1)), axis=0)  # (n_samples)
 
     return y_pred
+
+
+def _validate_pruning_rate(pruning_rate):
+    """Validate pruning_rate is None or a finite real number in (0, 1]."""
+    if pruning_rate is None:
+        return None
+    if isinstance(pruning_rate, (bool, np.bool_)) or not isinstance(
+        pruning_rate, numbers.Real
+    ):
+        raise ValueError(
+            "pruning_rate must be a real number in (0, 1] or None, got {!r}."
+            .format(pruning_rate)
+        )
+    rate = float(pruning_rate)
+    if not np.isfinite(rate) or rate <= 0.0 or rate > 1.0:
+        raise ValueError(
+            "pruning_rate must be in (0, 1] or None, got {!r}."
+            .format(pruning_rate)
+        )
+    return rate
 
 
 def _is_integer_code_array(values, n_classes):
@@ -133,8 +155,10 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
        - If object, then check the if the object is a subclass of PruningState object, and use it.
 
     pruning_rate : float or None, optional (default=None)
-       The pruning rate to reduce the number of estimators that will be used when predicting.
-       If None, then the number of estimators used when predicting will be determined in the fit process.
+       Fraction of base estimators to retain, in ``(0, 1]``. When set,
+       ``max(1, int(n_estimators_ * pruning_rate))`` estimators are kept.
+       If None, the number of estimators used when predicting is chosen
+       automatically during ``fit``.
 
     Attributes
     ----------
@@ -296,8 +320,14 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
                 "fitting EnsemblePruningClassifier."
             ) from exc
 
+        pruning_rate = _validate_pruning_rate(self.pruning_rate)
+
         self.estimators_ = list(self.base_ensemble.estimators_)
         self.n_estimators_ = len(self.estimators_)
+        if self.n_estimators_ < 1:
+            raise ValueError(
+                "base_ensemble must contain at least one fitted estimator."
+            )
         self.classes_ = np.asarray(self.base_ensemble.classes_)
         self.n_classes_ = len(self.classes_)
         self.n_features_in_ = X.shape[1]
@@ -323,8 +353,8 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
         state.start(self, X, y)  # Start state
 
         pruning_n_estimators = self.n_estimators_
-        if self.pruning_rate is not None:
-            pruning_n_estimators = int(self.n_estimators_ * self.pruning_rate)
+        if pruning_rate is not None:
+            pruning_n_estimators = max(1, int(self.n_estimators_ * pruning_rate))
 
         for i in range(self.n_estimators_):  # Iterate
 
