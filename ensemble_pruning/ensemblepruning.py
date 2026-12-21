@@ -134,10 +134,10 @@ class EnsemblePruningClassifier(ClassifierMixin, BaseEstimator):
     An Ensemble Pruning classifier is an ensemble meta-estimator that
     selects from a set of already fitted estimators coming from an ensemble,
     a subset to optimize the prediction.
-    The fit process reorders of the base estimators of the ensemble
+    The fit process reorders the base estimators of the ensemble
     using a given criteria. Then it selects from the reordered sequence the first n
-    estimators for prediction where n is chosen based on the efficiency of
-    the subensemble in the training set.
+    estimators for prediction where n is chosen based on the performance of
+    the subensemble on the pruning (validation) set.
 
     Parameters
     ----------

@@ -76,8 +76,11 @@ from sklearn.model_selection import train_test_split
 from ensemble_pruning import EnsemblePruningClassifier
 
 X, y = load_iris(return_X_y=True)
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.3, random_state=42
+X_train_val, X_test, y_train_val, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=42, stratify=y
+)
+X_train, X_val, y_train, y_val = train_test_split(
+    X_train_val, y_train_val, test_size=0.3, random_state=42, stratify=y_train_val
 )
 
 base_ensemble = RandomForestClassifier(
@@ -91,7 +94,7 @@ pruner = EnsemblePruningClassifier(
     criteria="uwa",
     pruning_rate=0.5,
 )
-pruner.fit(X_train, y_train)
+pruner.fit(X_val, y_val)
 
 print("Total estimators:", pruner.n_estimators_)
 print("Estimators used:", pruner.use_n_estimators_)

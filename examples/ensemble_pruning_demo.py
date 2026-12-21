@@ -50,7 +50,7 @@ class CriterionResult:
     """Evaluation summary for one pruning criterion."""
 
     criterion: str
-    train_accuracy: float
+    val_accuracy: float
     test_accuracy: float
     selected_estimators: int
     total_estimators: int
@@ -80,16 +80,22 @@ def parse_args():
         help="Number of trees in the base RandomForestClassifier.",
     )
     parser.add_argument(
+        "--val-size",
+        type=float,
+        default=0.2,
+        help="Validation split ratio (of the full dataset) used for pruning.",
+    )
+    parser.add_argument(
         "--test-size",
         type=float,
         default=0.3,
-        help="Test split ratio for each dataset.",
+        help="Test split ratio (of the full dataset) used for final evaluation.",
     )
     parser.add_argument(
         "--random-state",
         type=int,
         default=42,
-        help="Random seed used for the train/test split and the forest.",
+        help="Random seed used for the train/val/test splits and the forest.",
     )
     return parser.parse_args()
 
@@ -115,16 +121,27 @@ def train_base_ensemble(X_train, y_train, n_estimators, random_state):
     return model
 
 
-def evaluate_dataset(config, n_estimators, test_size, random_state):
+def evaluate_dataset(config, n_estimators, val_size, test_size, random_state):
     """Run the pruning benchmark for one dataset."""
+    if not (0.0 < val_size < 1.0 and 0.0 < test_size < 1.0 and val_size + test_size < 1.0):
+        raise ValueError("val_size and test_size must be positive and sum to less than 1.0.")
+
     bunch = config.loader()
     X, y = bunch.data, bunch.target
-    X_train, X_test, y_train, y_test = train_test_split(
+    X_train_val, X_test, y_train_val, y_test = train_test_split(
         X,
         y,
         test_size=test_size,
         random_state=random_state,
         stratify=y,
+    )
+    relative_val_size = val_size / (1.0 - test_size)
+    X_train, X_val, y_train, y_val = train_test_split(
+        X_train_val,
+        y_train_val,
+        test_size=relative_val_size,
+        random_state=random_state,
+        stratify=y_train_val,
     )
 
     base_ensemble = train_base_ensemble(
@@ -135,7 +152,7 @@ def evaluate_dataset(config, n_estimators, test_size, random_state):
     )
 
     base_result = {
-        "train_accuracy": accuracy_score(y_train, base_ensemble.predict(X_train)),
+        "val_accuracy": accuracy_score(y_val, base_ensemble.predict(X_val)),
         "test_accuracy": accuracy_score(y_test, base_ensemble.predict(X_test)),
         "n_estimators": base_ensemble.n_estimators,
     }
@@ -146,12 +163,14 @@ def evaluate_dataset(config, n_estimators, test_size, random_state):
             base_ensemble=base_ensemble,
             criteria=criterion,
         )
-        pruner.fit(X_train, y_train)
+        # Fit the pruner on the held-out validation split so automatic prefix
+        # selection is not biased by trees memorizing X_train.
+        pruner.fit(X_val, y_val)
 
         criterion_results.append(
             CriterionResult(
                 criterion=criterion,
-                train_accuracy=accuracy_score(y_train, pruner.predict(X_train)),
+                val_accuracy=accuracy_score(y_val, pruner.predict(X_val)),
                 test_accuracy=accuracy_score(y_test, pruner.predict(X_test)),
                 selected_estimators=pruner.use_n_estimators_,
                 total_estimators=pruner.n_estimators_,
@@ -164,6 +183,7 @@ def evaluate_dataset(config, n_estimators, test_size, random_state):
         "bunch": bunch,
         "X_shape": X.shape,
         "train_size": X_train.shape[0],
+        "val_size": X_val.shape[0],
         "test_size": X_test.shape[0],
         "base_result": base_result,
         "criterion_results": criterion_results,
@@ -179,17 +199,18 @@ def print_dataset_summary(result):
     print(config.name.upper())
     print("=" * 72)
     print(
-        "Samples: {samples} | Features: {features} | Train: {train} | Test: {test}".format(
+        "Samples: {samples} | Features: {features} | Train: {train} | Val: {val} | Test: {test}".format(
             samples=result["X_shape"][0],
             features=result["X_shape"][1],
             train=result["train_size"],
+            val=result["val_size"],
             test=result["test_size"],
         )
     )
     print(
-        "Base ensemble -> estimators: {estimators}, train acc: {train:.4f}, test acc: {test:.4f}".format(
+        "Base ensemble -> estimators: {estimators}, val acc: {val:.4f}, test acc: {test:.4f}".format(
             estimators=base["n_estimators"],
-            train=base["train_accuracy"],
+            val=base["val_accuracy"],
             test=base["test_accuracy"],
         )
     )
@@ -197,7 +218,7 @@ def print_dataset_summary(result):
     print(
         "{:<12} {:>12} {:>12} {:>12} {:>12}".format(
             "Criterion",
-            "Train Acc",
+            "Val Acc",
             "Test Acc",
             "Used Est.",
             "Reduction",
@@ -207,7 +228,7 @@ def print_dataset_summary(result):
         print(
             "{:<12} {:>12.4f} {:>12.4f} {:>12d} {:>11.1%}".format(
                 item.criterion,
-                item.train_accuracy,
+                item.val_accuracy,
                 item.test_accuracy,
                 item.selected_estimators,
                 item.reduction_ratio,
@@ -367,6 +388,7 @@ def main():
         result = evaluate_dataset(
             config,
             n_estimators=args.n_estimators,
+            val_size=args.val_size,
             test_size=args.test_size,
             random_state=args.random_state,
         )
